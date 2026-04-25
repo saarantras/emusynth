@@ -16,7 +16,7 @@ D9  -- valve V19  Column 3         ---> Pi GPIO / LED
 D10 -- valve V20  Column 4         ---> Pi GPIO / LED
 D11 -- OR of other reagents (TCA/ACN/DCM/Cap/I2/wash)
 D12 -- INPUT from Pi: STOP request (pulse HIGH >=50ms to abort)
-D13 -- heartbeat (onboard LED)
+D13 -- heartbeat (onboard LED) + piezo buzzer (Murata, passive)
 
 A0  -- LCD RS
 A1  -- LCD E
@@ -57,6 +57,22 @@ Each valve pin drives one Pi GPIO input directly. **The Pi's GPIO pins are
 - Or a 74LVC245 / 74HC4050 level shifter if you prefer a clean IC.
 
 Common ground between Uno and Pi is mandatory.
+
+## Piezo buzzer (D13)
+
+A passive Murata-style piezo gives an audible click on every Pi STOP pulse,
+useful for verifying the hardware loop without starting a synthesis. Shares
+D13 with the heartbeat LED -- they don't conflict (tone() takes over briefly,
+heartbeat resumes).
+
+```
+piezo lead 1 ------ Uno D13
+piezo lead 2 ------ GND rail
+```
+
+Piezo is non-polarized; either lead either side. No series resistor needed.
+
+Test from Serial Monitor: `BEEP` -- 1.5 kHz, 80 ms tone burst.
 
 ## Pi -> Uno STOP line (D12)
 

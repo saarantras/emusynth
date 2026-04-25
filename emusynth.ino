@@ -41,6 +41,9 @@ static const uint16_t M_COL4  = 1 << 8;
 static const uint16_t M_OTHER = 1 << 9;
 
 static const uint8_t PIN_HEARTBEAT = 13;
+static const uint8_t PIN_BUZZER    = 13;  // shares D13 with heartbeat LED;
+                                          // tone() and digitalWrite() coexist (tone takes
+                                          // over briefly, heartbeat resumes after).
 static const uint8_t PIN_PI_STOP   = 12;  // input from Pi: pulse HIGH to abort
                                           // external 10k pulldown to GND required
 
@@ -468,6 +471,10 @@ static void handleLine(char* s) {
     } else {
       printErr(F("not streaming"));
     }
+  } else if (!strcmp(cmd, "BEEP")) {
+    // manual beep for hardware sanity check
+    tone(PIN_BUZZER, 1500, 80);
+    printOK();
   } else if (!strcmp(cmd, "STOP")) {
     state = ST_IDLE;
     allOff();
@@ -508,15 +515,24 @@ void setup() {
   pinMode(PIN_PI_STOP, INPUT);  // external 10k pulldown -- see WIRING.md
   Serial.begin(115200);
   lcd.begin(16, 2);
-  lcd.print(F("emusynth v0.2"));
+  lcd.print(F("emusynth v0.3"));
   lcd.setCursor(0, 1);
   lcd.print(F("IDLE"));
-  Serial.println(F("emusynth v0.2 ready"));
+  Serial.println(F("emusynth v0.3 ready"));
   Serial.println(F("cmds: LOAD <seq> | COL <1-4> | DIL <f> | RUN | STOP | STATUS"));
-  Serial.println(F("      STREAM <len> <col> ... <bases> ... END"));
+  Serial.println(F("      STREAM <len> <col> ... <bases> ... END | BEEP"));
 }
 
 void loop() {
+  // Edge-detect the Pi STOP line so the buzzer fires even when idle (handy
+  // for hardware troubleshooting without starting a synthesis first).
+  static bool prev_pi_stop = false;
+  bool now_pi_stop = (digitalRead(PIN_PI_STOP) == HIGH);
+  if (now_pi_stop && !prev_pi_stop) {
+    tone(PIN_BUZZER, 1500, 80);  // 1.5 kHz, 80 ms beep
+  }
+  prev_pi_stop = now_pi_stop;
+
   handleSerialPoll();
   if (state == ST_RUNNING) {
     if (seq_pos >= seq_len) {
