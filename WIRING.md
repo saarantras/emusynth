@@ -14,7 +14,7 @@ D7  -- valve V17  Column 1         ---> Pi GPIO / LED
 D8  -- valve V18  Column 2         ---> Pi GPIO / LED
 D9  -- valve V19  Column 3         ---> Pi GPIO / LED
 D10 -- valve V20  Column 4         ---> Pi GPIO / LED
-D11 -- OR of other reagents (TCA/ACN/DCM/Cap/I2/wash)
+D11 -- DONE pulse (HIGH ~100ms on synthesis end; Pi edge-triggers a stop)
 D12 -- INPUT from Pi: STOP request (pulse HIGH >=50ms to abort)
 D13 -- heartbeat (onboard LED) + piezo buzzer (Murata, passive)
 

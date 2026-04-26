@@ -20,11 +20,15 @@ static const uint8_t PIN_COL1 = 7;   // V17
 static const uint8_t PIN_COL2 = 8;   // V18
 static const uint8_t PIN_COL3 = 9;   // V19
 static const uint8_t PIN_COL4 = 10;  // V20
-static const uint8_t PIN_OTHER= 11;  // OR of TCA/ACN/DCM/Cap/Iodine/wash
+static const uint8_t PIN_DONE = 11;  // pulses HIGH ~100ms on synthesis completion
+                                     // (Pi edge-triggers an interrupt to stop decoding)
 
+// PIN_DONE is excluded here -- it's not a "valve" line, it's an event pulse
+// driven explicitly on synthesis completion, so it shouldn't be touched by
+// applyMask() / allOff() during normal cycle execution.
 static const uint8_t VALVE_PINS[] = {
   PIN_A, PIN_G, PIN_C, PIN_T, PIN_TET,
-  PIN_COL1, PIN_COL2, PIN_COL3, PIN_COL4, PIN_OTHER
+  PIN_COL1, PIN_COL2, PIN_COL3, PIN_COL4
 };
 static const uint8_t NUM_VALVES = sizeof(VALVE_PINS);
 
@@ -38,7 +42,10 @@ static const uint16_t M_COL1  = 1 << 5;
 static const uint16_t M_COL2  = 1 << 6;
 static const uint16_t M_COL3  = 1 << 7;
 static const uint16_t M_COL4  = 1 << 8;
-static const uint16_t M_OTHER = 1 << 9;
+// Bit 9 is reserved (was M_OTHER). Cycle-step tables that previously set
+// M_OTHER as a phase marker now leave it 0 -- the dedicated PIN_DONE replaces
+// the phase-marker role on the Pi side.
+static const uint16_t M_OTHER = 0;
 
 static const uint8_t PIN_HEARTBEAT = 13;
 static const uint8_t PIN_BUZZER    = 13;  // shares D13 with heartbeat LED;
@@ -279,9 +286,9 @@ static bool runProc(uint8_t proc_idx, char base) {
     applyMask(mask);
     lcdPhase(p.label, base);
     traceEmit(millis(), p.label, base, mask, s.label);
-    // Scaled delay, responsive to STOP.
+    // Scaled delay, responsive to STOP. No floor: at very small DIL the
+    // step is ~instant, gated only by applyMask() + traceEmit() overhead.
     unsigned long dur = (unsigned long)(s.duration_ms * dilation);
-    if (dur < 1) dur = 1;
     unsigned long t0 = millis();
     while (millis() - t0 < dur) {
       if (Serial.available()) {
@@ -317,6 +324,14 @@ static bool runProc(uint8_t proc_idx, char base) {
   }
   allOff();
   return true;
+}
+
+// Pulse PIN_DONE HIGH for ~100 ms. The Pi sees a clean rising edge and
+// interrupts its decoder. Called once per synthesis completion.
+static void pulseDone() {
+  digitalWrite(PIN_DONE, HIGH);
+  delay(100);
+  digitalWrite(PIN_DONE, LOW);
 }
 
 // Run all 5 cycle procedures for one base. Returns false if STOP was issued.
@@ -515,10 +530,12 @@ void setup() {
   pinMode(PIN_PI_STOP, INPUT);  // external 10k pulldown -- see WIRING.md
   Serial.begin(115200);
   lcd.begin(16, 2);
-  lcd.print(F("emusynth v0.3"));
+  lcd.print(F("emusynth v0.4"));
   lcd.setCursor(0, 1);
   lcd.print(F("IDLE"));
-  Serial.println(F("emusynth v0.3 ready"));
+  pinMode(PIN_DONE, OUTPUT);
+  digitalWrite(PIN_DONE, LOW);
+  Serial.println(F("emusynth v0.4 ready"));
   Serial.println(F("cmds: LOAD <seq> | COL <1-4> | DIL <f> | RUN | STOP | STATUS"));
   Serial.println(F("      STREAM <len> <col> ... <bases> ... END | BEEP"));
 }
@@ -533,13 +550,32 @@ void loop() {
   }
   prev_pi_stop = now_pi_stop;
 
+  // Loop-level abort: catches Pi-stop even at high DIL where runProc's
+  // busy-wait body never executes (dur=0 skips the inner Pi-stop check).
+  // Acts only between bases, so it fires within ~75 ms of the pulse.
+  if (now_pi_stop && state != ST_IDLE) {
+    state = ST_IDLE;
+    streamQReset();
+    Serial.println(F("CAPITI INTERRUPT"));
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print(F("CAPITI"));
+    lcd.setCursor(0, 1);
+    lcd.print(F("INTERRUPT"));
+    allOff();
+    return;
+  }
+
   handleSerialPoll();
   if (state == ST_RUNNING) {
     if (seq_pos >= seq_len) {
       state = ST_IDLE;
       allOff();
+      pulseDone();
       lcd.clear();
-      lcd.print(F("DONE "));
+      lcd.setCursor(0, 0);
+      lcd.print(F("SYNTHESIS DONE"));
+      lcd.setCursor(0, 1);
       lcd.print(seq_len);
       lcd.print(F(" bases"));
       Serial.print(F("DONE synthesized "));
@@ -557,9 +593,13 @@ void loop() {
     if (stream_pos >= stream_total) {
       state = ST_IDLE;
       allOff();
+      pulseDone();
       lcd.clear();
-      lcd.print(F("DONE "));
+      lcd.setCursor(0, 0);
+      lcd.print(F("SYNTHESIS DONE"));
+      lcd.setCursor(0, 1);
       lcd.print(stream_pos);
+      lcd.print(F(" bases"));
       Serial.print(F("DONE streamed ")); Serial.println(stream_pos);
     }
   }

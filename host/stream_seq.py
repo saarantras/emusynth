@@ -113,6 +113,9 @@ def main():
             elif line.startswith("DONE"):
                 print(f"  uno: {line}")
                 break
+            elif line.startswith("CAPITI INTERRUPT"):
+                print(f"  uno: {line}")
+                sys.exit("aborted by CAPITI")
             elif line.startswith("ERR"):
                 sys.exit(f"  uno: {line}")
             elif not args.quiet:
