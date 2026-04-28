@@ -298,14 +298,9 @@ static bool runProc(uint8_t proc_idx, char base) {
       }
       // Pi-driven abort: if the Pi pulses PIN_PI_STOP HIGH, stop immediately.
       if (digitalRead(PIN_PI_STOP) == HIGH) {
+        showCapitiInterrupt();
         state = ST_IDLE;
         streamQReset();
-        Serial.println(F("CAPITI INTERRUPT"));
-        lcd.clear();
-        lcd.setCursor(0, 0);
-        lcd.print(F("CAPITI"));
-        lcd.setCursor(0, 1);
-        lcd.print(F("INTERRUPT"));
         allOff();
         return false;
       }
@@ -324,6 +319,26 @@ static bool runProc(uint8_t proc_idx, char base) {
   }
   allOff();
   return true;
+}
+
+// Display the CAPITI INTERRUPT screen + serial line, including the count of
+// bases completed before the abort. Reads `state` to pick the right counter,
+// so call this BEFORE setting state to ST_IDLE.
+static void showCapitiInterrupt() {
+  uint32_t done  = (state == ST_STREAMING) ? stream_pos   : (uint32_t)seq_pos;
+  uint32_t total = (state == ST_STREAMING) ? stream_total : (uint32_t)seq_len;
+  Serial.print(F("CAPITI INTERRUPT @ "));
+  Serial.print(done); Serial.print('/'); Serial.print(total);
+  Serial.println(F(" nt"));
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(F("CAPITI INTERRUPT"));
+  lcd.setCursor(0, 1);
+  lcd.print(F("@ "));
+  lcd.print(done);
+  lcd.print('/');
+  lcd.print(total);
+  lcd.print(F(" nt"));
 }
 
 // Pulse PIN_DONE HIGH for ~100 ms. The Pi sees a clean rising edge and
@@ -554,14 +569,9 @@ void loop() {
   // busy-wait body never executes (dur=0 skips the inner Pi-stop check).
   // Acts only between bases, so it fires within ~75 ms of the pulse.
   if (now_pi_stop && state != ST_IDLE) {
+    showCapitiInterrupt();
     state = ST_IDLE;
     streamQReset();
-    Serial.println(F("CAPITI INTERRUPT"));
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print(F("CAPITI"));
-    lcd.setCursor(0, 1);
-    lcd.print(F("INTERRUPT"));
     allOff();
     return;
   }
